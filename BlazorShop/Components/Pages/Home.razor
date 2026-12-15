@@ -200,7 +200,7 @@
         finally { busy = false; }
     }
 
-    private Task<bool> BrowserConfirm(string message) => JS.InvokeAsync<bool>("confirm", message).AsTask();
+    private Task<bool> BrowserConfirm(string message) => JS.InvokeAsync<bool>("confirm", new object?[] { message }).AsTask();
 
     [Inject] private Microsoft.JSInterop.IJSRuntime JS { get; set; } = default!;
 
