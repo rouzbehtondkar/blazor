@@ -1,0 +1,242 @@
+@page "/"
+@rendermode InteractiveServer
+@inject IHttpClientFactory HttpFactory
+
+<PageTitle>مدیریت محصولات | ShopPanel</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <div class="eyebrow">CATALOG / INVENTORY</div>
+        <h1>محصولات و انبار</h1>
+        <p>محصولات فروشگاه را مدیریت و موجودی هر کالا را کنترل کنید.</p>
+    </div>
+    <button class="btn-primary-custom" @onclick="OpenCreate">＋ افزودن محصول</button>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger">@errorMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(successMessage))
+{
+    <div class="alert alert-success">@successMessage</div>
+}
+
+<div class="stats-grid">
+    <div class="stat-card"><span>تعداد محصولات</span><strong>@products.Count</strong><small>کالای ثبت‌شده</small></div>
+    <div class="stat-card"><span>مجموع موجودی</span><strong>@products.Sum(p => p.Stock).ToString("N0")</strong><small>واحد در انبار</small></div>
+    <div class="stat-card"><span>ارزش تقریبی کالاها</span><strong>@products.Sum(p => p.Price * p.Stock).ToString("N0")</strong><small>بر اساس قیمت فعلی</small></div>
+</div>
+
+@if (showForm)
+{
+    <div class="form-panel">
+        <div class="panel-heading">
+            <div><h2>@(editingId is null ? "ثبت محصول جدید" : "ویرایش محصول")</h2><p>اطلاعات پایه کالا را وارد کنید.</p></div>
+            <button class="icon-button" @onclick="CloseForm">✕</button>
+        </div>
+        <div class="form-grid">
+            <label>نام محصول<input @bind="formName" placeholder="مثلاً لپ‌تاپ" /></label>
+            <label>قیمت<input type="number" min="0.01" step="0.01" @bind="formPrice" /></label>
+            @if (editingId is null)
+            {
+                <label>موجودی اولیه<input type="number" min="0" @bind="formStock" /></label>
+            }
+            <label class="wide">توضیحات<textarea @bind="formDescription" rows="2" placeholder="توضیحات کوتاه محصول"></textarea></label>
+        </div>
+        <div class="form-actions">
+            <button class="btn-primary-custom" @onclick="SaveProduct" disabled="@busy">@(busy ? "در حال ذخیره..." : "ذخیره محصول")</button>
+            <button class="btn-light" @onclick="CloseForm">انصراف</button>
+        </div>
+    </div>
+}
+
+<div class="table-panel">
+    <div class="panel-heading">
+        <div><h2>فهرست محصولات</h2><p>مدیریت مشخصات و تغییر موجودی کالاها</p></div>
+        <button class="btn-light" @onclick="LoadProducts" disabled="@busy">↻ بروزرسانی</button>
+    </div>
+    @if (loading)
+    {
+        <div class="loading-state">در حال دریافت اطلاعات از سرور...</div>
+    }
+    else if (products.Count == 0)
+    {
+        <div class="empty-state">هنوز محصولی ثبت نشده است. اولین محصول را اضافه کنید.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="product-table">
+                <thead><tr><th>محصول</th><th>قیمت</th><th>موجودی</th><th>وضعیت</th><th>عملیات انبار</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var product in products)
+                    {
+                        <tr @key="product.Id">
+                            <td><div class="product-name"><div class="product-icon">@(product.Name.Length > 0 ? product.Name[..1] : "؟")</div><div><strong>@product.Name</strong><small>@(string.IsNullOrWhiteSpace(product.Description) ? "بدون توضیحات" : product.Description)</small></div></div></td>
+                            <td class="price">@product.Price.ToString("N0") <small>تومان</small></td>
+                            <td><strong>@product.Stock.ToString("N0")</strong></td>
+                            <td><span class="stock-badge @(product.Stock == 0 ? "out" : product.Stock < 5 ? "low" : "available")">@(product.Stock == 0 ? "ناموجود" : product.Stock < 5 ? "رو به اتمام" : "موجود")</span></td>
+                            <td>
+                                <div class="inventory-actions">
+                                    <button title="افزایش موجودی" class="adjust plus" @onclick="() => AdjustStock(product, true)">＋</button>
+                                    <button title="کاهش موجودی" class="adjust minus" @onclick="() => AdjustStock(product, false)" disabled="@(product.Stock == 0)">−</button>
+                                </div>
+                            </td>
+                            <td><div class="row-actions"><button @onclick="() => OpenEdit(product)">ویرایش</button><button class="delete-action" @onclick="() => DeleteProduct(product)">حذف</button></div></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@if (showQuantityDialog && selectedProduct is not null)
+{
+    <div class="modal-backdrop-custom">
+        <div class="quantity-dialog">
+            <button class="icon-button close-dialog" @onclick="CloseQuantityDialog">✕</button>
+            <div class="dialog-icon">@(increaseMode ? "＋" : "−")</div>
+            <h2>@(increaseMode ? "افزایش موجودی" : "کاهش موجودی")</h2>
+            <p>محصول: <strong>@selectedProduct.Name</strong></p>
+            <p>موجودی فعلی: <strong>@selectedProduct.Stock</strong></p>
+            <label>تعداد واحد<input type="number" min="1" @bind="quantity" /></label>
+            <div class="form-actions">
+                <button class="btn-primary-custom" @onclick="ConfirmAdjustment" disabled="@busy">تأیید عملیات</button>
+                <button class="btn-light" @onclick="CloseQuantityDialog">انصراف</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private readonly List<ProductDto> products = [];
+    private bool loading = true;
+    private bool busy;
+    private bool showForm;
+    private bool showQuantityDialog;
+    private bool increaseMode;
+    private Guid? editingId;
+    private ProductDto? selectedProduct;
+    private string formName = "";
+    private string? formDescription;
+    private decimal formPrice;
+    private int formStock;
+    private int quantity = 1;
+    private string? errorMessage;
+    private string? successMessage;
+
+    private HttpClient Api => HttpFactory.CreateClient("ShopApi");
+
+    protected override async Task OnInitializedAsync() => await LoadProducts();
+
+    private async Task LoadProducts()
+    {
+        loading = true;
+        errorMessage = null;
+        try
+        {
+            var result = await Api.GetFromJsonAsync<List<ProductDto>>("api/products");
+            products.Clear();
+            if (result is not null) products.AddRange(result);
+        }
+        catch (Exception ex) { errorMessage = $"ارتباط با API برقرار نشد: {ex.Message}"; }
+        finally { loading = false; }
+    }
+
+    private void OpenCreate()
+    {
+        editingId = null; formName = ""; formDescription = null; formPrice = 0; formStock = 0; showForm = true;
+        errorMessage = null; successMessage = null;
+    }
+
+    private void OpenEdit(ProductDto product)
+    {
+        editingId = product.Id; formName = product.Name; formDescription = product.Description;
+        formPrice = product.Price; showForm = true; errorMessage = null; successMessage = null;
+    }
+
+    private void CloseForm() => showForm = false;
+
+    private async Task SaveProduct()
+    {
+        if (string.IsNullOrWhiteSpace(formName) || formPrice <= 0 || (editingId is null && formStock < 0))
+        {
+            errorMessage = "نام و قیمت معتبر وارد کنید؛ موجودی اولیه نیز نمی‌تواند منفی باشد.";
+            return;
+        }
+
+        busy = true; errorMessage = null; successMessage = null;
+        try
+        {
+            HttpResponseMessage response;
+            if (editingId is null)
+                response = await Api.PostAsJsonAsync("api/products", new CreateProductRequest(formName, formDescription, formPrice, formStock));
+            else
+                response = await Api.PutAsJsonAsync($"api/products/{editingId}", new UpdateProductRequest(formName, formDescription, formPrice));
+
+            if (!response.IsSuccessStatusCode) { errorMessage = await ReadError(response); return; }
+            showForm = false;
+            successMessage = editingId is null ? "محصول با موفقیت ثبت شد." : "اطلاعات محصول بروزرسانی شد.";
+            await LoadProducts();
+        }
+        catch (Exception ex) { errorMessage = $"خطا در ذخیره محصول: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteProduct(ProductDto product)
+    {
+        if (!await BrowserConfirm($"محصول «{product.Name}» حذف شود؟")) return;
+        busy = true; errorMessage = null; successMessage = null;
+        try
+        {
+            var response = await Api.DeleteAsync($"api/products/{product.Id}");
+            if (!response.IsSuccessStatusCode) { errorMessage = await ReadError(response); return; }
+            successMessage = "محصول حذف شد.";
+            await LoadProducts();
+        }
+        catch (Exception ex) { errorMessage = $"خطا در حذف محصول: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    private Task<bool> BrowserConfirm(string message) => JS.InvokeAsync<bool>("confirm", message).AsTask();
+
+    [Inject] private Microsoft.JSInterop.IJSRuntime JS { get; set; } = default!;
+
+    private void AdjustStock(ProductDto product, bool increase)
+    {
+        selectedProduct = product; increaseMode = increase; quantity = 1; showQuantityDialog = true;
+    }
+
+    private void CloseQuantityDialog() => showQuantityDialog = false;
+
+    private async Task ConfirmAdjustment()
+    {
+        if (quantity <= 0) { errorMessage = "تعداد باید بیشتر از صفر باشد."; return; }
+        if (selectedProduct is null) return;
+        busy = true; errorMessage = null; successMessage = null;
+        try
+        {
+            var action = increaseMode ? "increase" : "decrease";
+            var response = await Api.PostAsJsonAsync($"api/products/{selectedProduct.Id}/inventory/{action}", new AdjustStockRequest(quantity));
+            if (!response.IsSuccessStatusCode) { errorMessage = await ReadError(response); return; }
+            showQuantityDialog = false;
+            successMessage = increaseMode ? "موجودی افزایش یافت." : "موجودی کاهش یافت.";
+            await LoadProducts();
+        }
+        catch (Exception ex) { errorMessage = $"خطا در تغییر موجودی: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    private static async Task<string> ReadError(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        return string.IsNullOrWhiteSpace(body) ? $"خطای سرور ({(int)response.StatusCode})" : body;
+    }
+
+    public sealed record ProductDto(Guid Id, string Name, string? Description, decimal Price, int Stock, DateTime CreatedAtUtc);
+    public sealed record CreateProductRequest(string Name, string? Description, decimal Price, int Stock);
+    public sealed record UpdateProductRequest(string Name, string? Description, decimal Price);
+    public sealed record AdjustStockRequest(int Quantity);
+}
