@@ -1,0 +1,26 @@
+@inherits LayoutComponentBase
+
+<div class="app-shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-mark">S</div>
+            <div><strong>ShopPanel</strong><small>مدیریت فروشگاه</small></div>
+        </div>
+        <div class="nav-caption">مدیریت</div>
+        <a class="nav-link active" href="/"> <span>▦</span> محصولات و موجودی</a>
+        <div class="sidebar-note">
+            <span class="status-dot"></span>
+            پنل مدیریت فروشگاه
+        </div>
+    </aside>
+    <main class="main-area">
+        <header class="topbar">
+            <div><span class="topbar-kicker">داشبورد فروشگاه</span><strong>مدیریت کالاها</strong></div>
+            <div class="avatar">مدیر</div>
+        </header>
+        <section class="page-content">
+            @Body
+        </section>
+        <footer>ShopPanel <span>·</span> ساخته‌شده با Blazor و ASP.NET Core</footer>
+    </main>
+</div>
